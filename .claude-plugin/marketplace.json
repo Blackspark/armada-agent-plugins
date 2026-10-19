@@ -12,7 +12,7 @@
     {
       "name": "armada-t1-mcp",
       "source": "./plugins/armada-t1-mcp",
-      "description": "Blackspark Armada T1 — the MCP connection. Per-user OAuth via Armada ID; no credentials ship with the plugin. Installed automatically as a dependency of `armada-t1`.",
+      "description": "Blackspark Armada T1 — the MCP connection. Per-user OAuth via Armada ID; no credentials ship with the plugin. Installed automatically as a dependency of `armada-t1`. Needs an Armada account; a firm not yet on Armada requests access at https://www.blacksparkcorp.com.",
       "version": "3.1.1",
       "category": "connector",
       "tags": [
@@ -25,8 +25,8 @@
     {
       "name": "armada-t1",
       "source": "./plugins/armada-t1",
-      "description": "Blackspark Armada T1 — agent workflows for Canadian T1 tax files. Includes `gather`: interview, attach documents, build inputs, hand off a file with complete inputs to the preparation stage of your workflow.",
-      "version": "4.2.0",
+      "description": "Blackspark Armada T1 — agent workflows for Canadian T1 tax files. Includes `gather`: interview, attach documents, build inputs, hand off a file with complete inputs to the preparation stage of your workflow. Needs an Armada account; a firm not yet on Armada requests access at https://www.blacksparkcorp.com.",
+      "version": "4.3.0",
       "category": "workflow",
       "tags": [
         "blackspark",

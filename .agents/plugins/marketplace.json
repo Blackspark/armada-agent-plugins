@@ -1,0 +1,20 @@
+{
+  "name": "armada",
+  "interface": {
+    "displayName": "Blackspark Armada"
+  },
+  "plugins": [
+    {
+      "name": "armada-t1",
+      "source": {
+        "source": "local",
+        "path": "./plugins/armada-t1"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Finance & Accounting"
+    }
+  ]
+}

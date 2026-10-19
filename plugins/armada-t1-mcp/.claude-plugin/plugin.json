@@ -2,7 +2,7 @@
   "name": "armada-t1-mcp",
   "displayName": "Armada T1 — connection",
   "version": "3.1.1",
-  "description": "Blackspark Armada T1 — the MCP connection. Provides the tool surface for tax files, clients, sections, source materials and tasks. Authentication is per-user via Armada ID (OAuth 2.1 + PKCE); no credentials ship with this plugin. Installed automatically as a dependency of the `armada-t1` plugin.",
+  "description": "Blackspark Armada T1 — the MCP connection. Provides the tool surface for tax files, clients, sections, source materials and tasks. Authentication is per-user via Armada ID (OAuth 2.1 + PKCE); no credentials ship with this plugin. Installed automatically as a dependency of the `armada-t1` plugin. Needs an Armada account; a firm not yet on Armada requests access at https://www.blacksparkcorp.com.",
   "author": {
     "name": "Blackspark"
   },

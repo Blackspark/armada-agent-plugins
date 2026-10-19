@@ -29,7 +29,8 @@ anything from this plugin.
 
 You need an Armada T1 account with the preparer, reviewer or admin role,
 granted by your firm's Armada administrator. Without it the connection
-succeeds and every tool call refuses.
+succeeds and every tool call refuses. A firm not yet on Armada requests
+access at <https://www.blacksparkcorp.com>.
 
 ## The tool surface
 
@@ -38,13 +39,17 @@ notices, the file log, source materials, Taxprep export and import, and the
 reference picklists (countries, provinces, US states, NAICS). Each tool is
 annotated: reads run without a per-call confirmation, writes are confirmed,
 and deletes are permanent and governed.
+The descriptions on the wire are summaries; the Armada T1 plugin's skill
+carries the full contract of every tool in its tool directory
+(`references/tools.md`), generated from the build it pairs with.
 
 ## Documentation, privacy and support
 
 - Product: <https://www.blacksparkcorp.com>
 - Privacy policy: <https://id.blacksparkcorp.com/privacy>
 - Terms: <https://id.blacksparkcorp.com/terms>
-- Documentation: <https://id.blacksparkcorp.com/help/armada-t1/claude>
+- Documentation: <https://id.blacksparkcorp.com/help/armada-t1> — setup for Claude, Codex and any other MCP client
+- Request access (a firm not yet on Armada): <https://www.blacksparkcorp.com>
 - Support: <support@blacksparkcorp.com>
 
 ## Licence

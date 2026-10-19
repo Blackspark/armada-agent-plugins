@@ -39,7 +39,8 @@ Armada role on every call. Nothing is sent to any third party by this plugin.
 
 You need an Armada T1 account with the preparer, reviewer or admin role. Your
 firm's Armada administrator grants it. Without one, the connection succeeds
-and every tool call refuses — by design.
+and every tool call refuses — by design. A firm not yet on Armada requests
+access at <https://www.blacksparkcorp.com>.
 
 ## Install
 
@@ -73,7 +74,8 @@ first.
 - Product: <https://www.blacksparkcorp.com>
 - Privacy policy: <https://id.blacksparkcorp.com/privacy>
 - Terms: <https://id.blacksparkcorp.com/terms>
-- Documentation: <https://id.blacksparkcorp.com/help/armada-t1/claude>
+- Documentation: <https://id.blacksparkcorp.com/help/armada-t1> — setup for Claude, Codex and any other MCP client
+- Request access (a firm not yet on Armada): <https://www.blacksparkcorp.com>
 - Support: <support@blacksparkcorp.com>
 
 ## Licence
