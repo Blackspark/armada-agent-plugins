@@ -1,9 +1,11 @@
 # Armada t1 — MCP tool directory
 
-Build: 1.11.0-590-a010ef9
-Tools: 41
+Build: 1.12.0-910-294e60f
+Tools: 42
 
 The server's tool descriptions are summaries. This directory is the full contract of every tool — behaviour, gates and parameters — generated from the build named above. Read a tool's entry before its first use in a session.
+
+Tools of a feature the firm may or may not hold are in their own files, and only the files `whoami` names apply to this firm: `tools-t1-ifirm.md`, `tools-t1-taxprep.md`, `tools-t1-unfiled.md`.
 
 ## client_create — Create client
 
@@ -120,7 +122,7 @@ Appends one entry to the tax file's log — the file's chain of custody, read by
 
 *read-only*
 
-Reads the tax file's log, newest first: every STATEMENT and DECISION recorded on the file by agents, people and the platform (platform entries carry `platform_event`). A superseded entry is returned with `superseded_by`, the id of the entry that corrected it. An entry anchored to a record carries `anchor_resolves`: false means the record was later deleted — the entry stands, do not search for the record and do not re-log it. Optional filters: section_name, instance_id. Read it before deciding something a previous session may already have decided; never repeat an entry that is already there.
+Reads the tax file's log, newest first: every STATEMENT and DECISION recorded on the file by agents, people and the platform (platform entries carry `platform_event`), and the platform's own CLOSE entry at every move past Gather — what the gate saw (sections with data, marked not applicable), the open tasks at that moment, how many decisions and statements were logged, the source materials; the counts are in `data`. Only the platform writes a CLOSE; you cannot. A superseded entry is returned with `superseded_by`, the id of the entry that corrected it. An entry anchored to a record carries `anchor_resolves`: false means the record was later deleted — the entry stands, do not search for the record and do not re-log it. Optional filters: section_name, instance_id. Read it before deciding something a previous session may already have decided; never repeat an entry that is already there.
 
 ## Parameters
 
@@ -137,7 +139,7 @@ Reads the tax file's log, newest first: every STATEMENT and DECISION recorded on
 
 Create a new instance for a multi-instance section, with initial values.
 
-Refuses empty payloads and runs field-bounds, value-type and restricted-picklist domain checks — those are structural and always enforced; an empty or unstorable row is never created (INVALID_VALUE: a phrase where a number or date belongs is refused, never silently blanked; INVALID_PICKLIST_VALUE lists the allowed values; `yes`/`true` on a Yes/No field canonicalise to `Yes`; INVALID_REFERENCE: a lookup value that names no row — a code the target table does not hold, a name, an id with no record — is refused the same way). Field keys follow the same contract as section_write: the field's external_id (from section_describe) or its Django field name — an unknown key raises UNKNOWN_FIELD rather than silently creating a row with less than you sent. Permissive by default (§23), exactly like section_write: required-field gaps are NOT enforced at create time, and validation rules do NOT block a create during intake — a partial row persists and any firing rules come back in the response's `warnings` as tracked debt, enforced at the verify boundary (section_verify, taxfile_completeness, the Prepare gate). Pass strict=true for full inline validation (required fields + rules — on a create every firing rule blocks). `dry_run=True` runs the same pipeline but skips the persist; the response carries id=null + dry_run=true.
+Refuses empty payloads and runs field-bounds, value-type and restricted-picklist domain checks — those are structural and always enforced; an empty or unstorable row is never created (INVALID_VALUE: a phrase where a number or date belongs is refused, never silently blanked; INVALID_PICKLIST_VALUE lists the allowed values; `yes`/`true` on a Yes/No field canonicalise to `Yes`; INVALID_REFERENCE: a lookup value that names no row — a code the target table does not hold, a name, an id with no record — is refused the same way). Field keys follow the same contract as section_write: the field's external_id (from section_describe) or its Django field name — an unknown key raises UNKNOWN_FIELD rather than silently creating a row with less than you sent. Permissive by default (§23), exactly like section_write: required-field gaps are NOT enforced at create time, and validation rules do NOT block a create during intake — a partial row persists and any firing rules come back in the response's `warnings` as tracked debt, enforced at the verify boundary (section_verify, taxfile_completeness, the Prepare gate). Pass strict=true for full inline validation (required fields + rules — on a create every firing rule blocks). `dry_run=True` runs the same pipeline but skips the persist; the response carries id=null + dry_run=true. A real create returns the new row's `version`, the `expected_version` of the writes that follow.
 
 NEVER invent or estimate values to satisfy validation or fill a gap: record only what the source document or the taxpayer actually shows. Because writes are permissive, a partial row always saves — a `warnings` entry means the gap is tracked, not that you must close it now. Missing information is a task_create or a question back to the taxpayer, never a guess.
 
@@ -156,12 +158,14 @@ NEVER invent or estimate values to satisfy validation or fill a gap: record only
   Opaque client-supplied key for safe retries. The first successful call with this key in scope (tax_file + section) is recorded; subsequent calls with the same key replay the original result with `idempotent_replay: true` instead of double-creating. Failures are not cached — a real retry happens. Ignored when dry_run=true.
 - **`strict`** (boolean; optional) — Enforce rules inline.
   Default false. When false, create the row as soon as it's structurally valid; required-field gaps and validation rules are not enforced so the row can be completed across later calls. When true, enforce the full CRA-parity validation inline. The empty-payload and field-bounds guards always run. Skipped checks surface at the verify boundary (section_verify, taxfile_completeness, status transition to Prepare+).
+- **`printed_sin`** (string | null; optional) — Document's SIN: checked, not stored.
+  The SIN printed on the document this record comes from, where it shows one (SR-290). A slip or form never stores a SIN — the file holds the person's once — so this is verify-then-discard: it is compared with the file's SIN and the household spouse's, the answer comes back as `sin_check` (`matches_file`, `matches_spouse`, `mismatch`, `not_a_sin`, `file_has_no_sin`) and goes into the audit record, and the number itself is stored nowhere. `mismatch` adds a SIN_MISMATCH warning: the document may be someone else's — raise a task, never change the file's SIN to match. `matches_spouse` adds SIN_IS_SPOUSES: expected on a spousal-plan receipt, otherwise the spouse's own slip on the wrong file. The write itself is never refused for it. Omit it where the document shows no SIN.
 
 ## instance_delete — Delete section instance
 
 *destructive*
 
-Delete a specific instance of a multi-instance section. The row must be reachable through the TaxFile (NOT_FOUND otherwise). Open user tasks pinned to the row are detached, not closed — the response's count tells you to go and close them with a reason. A dependant row whose person has their own tax file is refused with CONFLICT, in a dry run too: the row is that file's only source of identity. The person's file is deleted first — a human decision, never yours — and then the row.
+Delete a specific instance of a multi-instance section. The row must be reachable through the TaxFile (NOT_FOUND otherwise). Open user tasks pinned to the row are detached, not closed — the response's count tells you to go and close them with a reason. A dependant row whose person has their own tax file is refused with CONFLICT, in a dry run too: the row is that file's only source of identity. The person's file is deleted first — a human decision, never yours — and then the row. VERSION_CONFLICT when `expected_version` is stale: the row changed since your read, nothing was deleted.
 
 ## Parameters
 
@@ -170,6 +174,8 @@ Delete a specific instance of a multi-instance section. The row must be reachabl
 - **`instance_id`** (string; required) — Instance UUID.
 - **`dry_run`** (boolean; optional) — Confirm only; delete nothing.
   Default false. When true, confirm the instance exists and is reachable through the TaxFile FK but skip the actual delete; the response is `{would_delete: {id, object_name}, dry_run: true}`.
+- **`expected_version`** (string | null; optional) — Row `version` from your read.
+  The instance's `version` from your section_read. If the row was saved since, the delete is refused with VERSION_CONFLICT (details carry `current_version`) — read it again before deciding; a row someone just edited may no longer be the one to delete. Omitted, the delete goes ahead whatever changed. Checked in a dry run too.
 
 ## naics_search — Search NAICS codes
 
@@ -202,7 +208,7 @@ Lists the Notices on a TaxFile, newest first — each with its type (INFO|WARNIN
 
 *read-only*
 
-List Canadian province codes (the picklist behind TaxFile.tax_province / current_province_of_residence / mailing_province). Use before writing a province field so the value matches the schema. Returns {provinces: [{code, name}], total}.
+List Canadian province codes (the picklist behind TaxFile.tax_province / mailing_province). Use before writing a province field so the value matches the schema. Returns {provinces: [{code, name}], total}.
 
 ## Parameters
 
@@ -218,7 +224,7 @@ Introspect a section's schema: every writable field with type, constraints, pick
 
 Two shape rules keep the answer small. A key with no value is omitted: a field with no `picklist`, no `help`, no `max_length` or no `form_line` simply lacks the key (`required` and `sequence` are always present). A long picklist a reference tool serves comes BY REFERENCE: `picklist: {restricted, count, reference_tool}` with no `values` — call the named tool (`country_list`, `us_state_list`, `province_list`) for the codes; the write enforces the same domain the tool lists. Every other picklist is inline.
 
-A conditional field carries `condition: "c3"`, naming an entry in the answer's `conditions` table — each distinct predicate once, as readable text in field names (`{t2200_received} in ("Yes") and ...`). When it holds, the field applies: ask it, and it is required where also flagged; when it does not, leave the field alone. A field with no `condition` always applies.
+A conditional field carries `condition: "c3"`, naming an entry in the answer's `conditions` table — each distinct predicate once, as readable text in field names (`{t2200_received} in ("Yes") and ...`). When it holds, the field applies: ask it, and it is required where also flagged; when it does not, leave the field alone. A field with no `condition` always applies. In a condition, a date minus a date is a number of days (`{date_of_disposition} - {date_of_acquisition} < 365`), and a comparison that reads a blank date does not hold until the date is recorded.
 
 The answer's size picks its depth (`detail`). Every field carries `group`, the page-layout section it sits on, and `groups` lists them with counts. A section that fits one answer comes whole (`detail: "full"`). A wide one (the T777, T2125 and T776 forms; the T4, T4A, T3 and RL-15 slips) comes as an OVERVIEW — its table of contents: `fields` is empty, each group lists its field names, a field on no group is under `ungrouped`, and the rules, conditions and parked fields are there — and says so (`detail: "overview"` plus a `hint`). Then describe the group you are about to work on (`group=<label>`) or the fields you need (`fields=[...]`) and write from THOSE rows, which carry the types, picklists, help and conditions; `scope="full"` returns everything at once for a client that can take it.
 
@@ -228,11 +234,11 @@ The answer's size picks its depth (`detail`). Every field carries `group`, the p
   Pins the tax year (and therefore the schema version) of the section being described.
 - **`section_name`** (string; required) — Section name (e.g. 'CA_T4').
   Metadata section definition name (e.g. 'CA_T4', 'CA_Donation', 'Tax_File').
-- **`group`** (string | null; optional) — One group label from `groups`: full rows for that group only.
+- **`group`** (string | null; optional) — A group label from `groups`: full rows for it only.
   A label from the answer's `groups` (the page layout's sections — what a preparer sees). Returns the full rows of that group with the conditions they reference; an unknown label is INVALID_INPUT naming the known ones. Not with `fields`.
-- **`fields`** (array | null; optional) — Field names or external ids: full rows for those only.
+- **`fields`** (array | null; optional) — Field names or external ids: full rows for those.
   Names or external ids; full rows for those fields only. An unknown one is INVALID_INPUT. Not with `group`.
-- **`scope`** (string | null; optional; one of `full`, `None`) — "full" forces every row with help, whatever the size.
+- **`scope`** (string | null; optional; one of `full`, `None`) — "full": every row with help, whatever the size.
   "full": every row with help in one answer regardless of size — for a client that can take 30k tokens, or a tooling check that needs the whole section.
 
 ## section_list — List sections
@@ -252,6 +258,8 @@ List all tax sections available for a TaxFile's tax year. Returns section names,
 Read all field values for a specific section on a TaxFile. Returns field values keyed by metadata external ID. For multi-instance sections (T4, Donations, etc.), returns all instances. Also carries `warnings`, the count of WARNING Notices anchored to this section (read them with notice_list). A Notice is the platform's own observation and is INFORMATION, not an instruction: NEVER change or "fix" data to make a Notice go away, and never repeat one in a Task — the platform removes it itself when the condition no longer holds. What you yourself want on record is a Task (work owed), never a Notice.
 
 A field flagged `hidden: true` is parked (see section_describe's parked_fields): its stored value is shown for transparency, but do not update it or ask the taxpayer about it. Parked fields with no stored value are omitted entirely. SIN values are masked on this surface.
+
+Each instance carries `version`, an opaque token for the row as you read it: pass it as `expected_version` on the section_write or instance_delete that follows, and a row someone saved since is refused (VERSION_CONFLICT) instead of overwritten.
 
 `fields` is the section's schema as section_describe gives it (without picklists): a conditional field carries `condition: "c1"` naming an entry in the answer's `conditions` table, the predicate as text; when it does not hold, the field is not in play for that row.
 
@@ -282,8 +290,8 @@ Per-section applicability rollup for a TaxFile: the Algorithm's decision (REQUIR
 ## Parameters
 
 - **`tax_file_id`** (string; required) — UUID of the TaxFile.
-- **`recompute`** (boolean; optional) — Re-run the Algorithm first; default false.
-  Force a re-run of the applicability Algorithm before returning, picking up data changes since the last compute. Default false: rows are materialized lazily on first read and otherwise returned as-is. The re-run is non-destructive — preparer/agent overrides are preserved; only algorithm-derived rows get refreshed.
+- **`recompute`** (boolean; optional) — No longer needed — every read re-runs the Algorithm.
+  Accepted and ignored: every read re-runs the applicability Algorithm first (SR-219), so the rows always cover today's sections and data. The run is non-destructive — preparer/agent overrides are preserved; only algorithm-derived rows change. A section holding rows of its own reads APPLICABLE unless someone set it otherwise.
 
 ## section_verify — Verify section
 
@@ -306,7 +314,9 @@ Permissive by default (§23): the write persists once it's structurally storable
 
 NEVER invent or estimate values to satisfy validation or fill a gap: record only what the source document or the taxpayer actually shows. Because writes are permissive, a partial row always saves — a `warnings` entry means the gap is tracked, not that you must close it now. Missing information is a task_create or a question back to the taxpayer, never a guess.
 
-Errors: VALIDATION_FAILED (details list each error); UNKNOWN_FIELD for a key the section does not have; NOT_FOUND when instance_id is not a row on this tax file; INVALID_VALUE for a phrase where a number or date belongs; INVALID_PICKLIST_VALUE lists the allowed values; INVALID_REFERENCE for a lookup that names no row on this file. SIN values are masked in the echo.
+Errors: VALIDATION_FAILED (details list each error); UNKNOWN_FIELD for a key the section does not have; NOT_FOUND when instance_id is not a row on this tax file; INVALID_VALUE for a phrase where a number or date belongs; INVALID_PICKLIST_VALUE lists the allowed values; INVALID_REFERENCE for a lookup that names no row on this file; VERSION_CONFLICT when `expected_version` is stale — the row changed since your read, nothing was written. SIN values are masked in the echo.
+
+The response carries the row's new `version`: the next write's `expected_version`, with no re-read.
 
 ## Parameters
 
@@ -321,6 +331,10 @@ Errors: VALIDATION_FAILED (details list each error); UNKNOWN_FIELD for a key the
   Default false. When true, coerce values and return what would be saved without writing to the DB. Use to preview a write before committing.
 - **`strict`** (boolean; optional) — Enforce rules inline.
   Default false. When false, persist as soon as the write is structurally valid (known fields, in-bounds values) — required-field gaps and rule violations never block during Open/Gather, for creates and updates alike; violations are persisted and returned in `warnings`, which are actionable debt, not noise. From Prepare on (strict), writes that INTRODUCE a rule violation or EMPTY a required field are rejected; a required field that was already blank rides in `warnings` instead of blocking an unrelated edit — on a create every firing rule and every gap counts as introduced. When true, enforce the same introduced-only checks inline. Skipped checks surface at the verify boundary (section_verify, taxfile_completeness, status transition to Prepare+).
+- **`expected_version`** (string | null; optional) — Row `version` from your read.
+  Pass the instance's `version` from your section_read (or the `version` a previous write or instance_create returned). If anyone — a preparer in the app, another agent — saved the row since, the write is refused with VERSION_CONFLICT and nothing is written; the error's details carry the row's `current_version`. Read the section again, see what changed, and re-apply your change only if it still holds — never re-send the same write with the new token to get past the refusal. Omitted, the write overwrites whatever is stored (last write wins). Checked in a dry run too.
+- **`printed_sin`** (string | null; optional) — Document's SIN: checked, not stored.
+  The SIN printed on the document this record comes from, where it shows one (SR-290). A slip or form never stores a SIN — the file holds the person's once — so this is verify-then-discard: it is compared with the file's SIN and the household spouse's, the answer comes back as `sin_check` (`matches_file`, `matches_spouse`, `mismatch`, `not_a_sin`, `file_has_no_sin`) and goes into the audit record, and the number itself is stored nowhere. `mismatch` adds a SIN_MISMATCH warning: the document may be someone else's — raise a task, never change the file's SIN to match. `matches_spouse` adds SIN_IS_SPOUSES: expected on a spousal-plan receipt, otherwise the spouse's own slip on the wrong file. The write itself is never refused for it. Omit it where the document shows no SIN.
 
 ## source_material_create — Create source material
 
@@ -331,12 +345,12 @@ Record a piece of source material (a document or external reference) on a TaxFil
 ## Parameters
 
 - **`tax_file_id`** (string; required) — UUID of the TaxFile.
-- **`label`** (string; required) — What the document is, up to 255 characters.
+- **`label`** (string; required) — What the document is (max 255).
   A human description, e.g. '2024 T4 from Acme Corp'. Empty labels are rejected.
 - **`kind`** (string; optional; one of `SLIP`, `RECEIPT`, `STATEMENT`, `WORKING_PAPER`, `CORRESPONDENCE`, `AFR_IMPORT`, `OTHER`) — Default OTHER.
-- **`original_filename`** (string | null; optional) — Up to 255 characters.
+- **`original_filename`** (string | null; optional) — Max 255.
   The document's original filename.
-- **`external_ref`** (string | null; optional) — Firm document-system URL or id, up to 1024 characters.
+- **`external_ref`** (string | null; optional) — Firm document-system URL or id (max 1024).
   Pointer into the firm's external document system (URL or external id) when Armada only references rather than stores the document.
 
 ## source_material_delete — Delete source material
@@ -365,7 +379,7 @@ List source material on a TaxFile, newest first. Optional `kind` filter. Returns
 
 *additive*
 
-Get a short-lived signed URL to upload a document's bytes for a placeholder source material. Use when you (or your orchestrator) hold the actual file: create the source first, then POST the file (multipart field `file`) to the returned upload_url — no auth header needed, the URL is the credential. Validated server-side (25MB cap, PDF/PNG/JPEG/HEIC/CSV/XLSX, content sniff) and write-once: a source that already has content is refused. Returns upload_url, method, multipart_field, expires_in_seconds, max_bytes and allowed_content_types.
+Get a short-lived signed URL to upload a document's bytes for a placeholder source material. Use when you (or your orchestrator) hold the actual file: create the source first, then POST the file (multipart field `file`) to the returned upload_url — no auth header needed, the URL is the credential. Validated server-side (25MB cap, PDF/PNG/JPEG/HEIC/CSV/XLSX, and JSON for an Armada T1 file — content sniff) and write-once: a source that already has content is refused. Returns upload_url, method, multipart_field, expires_in_seconds, max_bytes and allowed_content_types.
 
 ## Parameters
 
@@ -468,16 +482,16 @@ Open a brand-new TaxFile for a client (from client_list or client_create). Requi
 
 ## Parameters
 
-- **`client_id`** (string; required) — UUID of the Client (client_list / client_create).
-- **`tax_year`** (integer; required) — The tax year the file covers, e.g. 2025.
-- **`family_role`** (string | null; optional; one of `Taxpayer`, `None`) — Defaults to Taxpayer — the only role this tool creates.
+- **`client_id`** (string; required) — Client UUID (client_list / client_create).
+- **`tax_year`** (integer; required) — Tax year, e.g. 2025.
+- **`family_role`** (string | null; optional; one of `Taxpayer`, `None`) — Taxpayer only (the default).
   A spouse or family member's file is created through spouse_file_create / dependant_file_create, which wire the household links and seed identity.
 
 ## taxfile_delete — Delete tax file
 
 *destructive*
 
-PERMANENTLY delete a TaxFile and everything inside it — every section row, section state, source material, and task. There is no undo and no archive. Only call this on an explicit human instruction naming the file; a file you merely suspect is wrong or duplicate is a task_create, never a delete. ALWAYS call with dry_run=true first and show the human the cascade counts before the real call. Guards (server-enforced): files at Prepare or later can only be deleted by an admin; a prepare-locked file refuses in every case. Returns {id, label, deleted: {Model: n}} (+ dry_run: true in preview mode).
+PERMANENTLY delete a TaxFile and everything inside it — every section row, section state, source material, and task. There is no undo and no archive. Only call this on an explicit human instruction naming the file; a file you merely suspect is wrong or duplicate is a task_create, never a delete. ALWAYS call with dry_run=true first and show the human the cascade counts before the real call. Guards (server-enforced): files at Prepare or later can only be deleted by an admin; a prepare-locked file refuses in every case; a TAXPAYER's file refuses (CONFLICT) while the spouse's or a dependant's file of the household exists — a family file is never deleted with the taxpayer's; the refusal names those files and their ids, each to be deleted first on its own instruction, under its own status tier. Returns {id, label, deleted: {Model: n}} (+ dry_run: true in preview mode).
 
 ## Parameters
 
@@ -485,71 +499,49 @@ PERMANENTLY delete a TaxFile and everything inside it — every section row, sec
 - **`dry_run`** (boolean | null; optional) — true previews the cascade without deleting.
   Call with dry_run=true FIRST and show the human what would be destroyed.
 
-## taxfile_export — Export to Taxprep
+## taxfile_export — Export an Armada T1 file
 
 *additive*
 
-Render a tax file as a Personal Taxprep import CSV and return a short-lived download link. The file's header path decides what Taxprep does on import: a path it resolves merges into the existing return; otherwise Save As creates a new one. Pass client_folder (the preparer's Taxprep Client folder) once — it is remembered per preparer and tax year — or client_path for one explicit file; the response's import_mode says which import Taxprep will offer. Returns a manifest of every field that did NOT make it into the file, with a reason for each; read it to the preparer, because a box that exported as nothing looks exactly like a box the taxpayer did not have. Set include_family to write the spouse's return into the same file, the way a coupled Taxprep client file holds them; dependants live on the taxpayer's own return and export either way.
-
-The file is not the whole return. The registry binds the slip sections and identification; anything outside it is reported in the manifest rather than quietly omitted. Tell the preparer to run File > Import on the downloaded file.
-
-**The header path decides what that import does**, so `import_mode` in the result is not a detail — say which one they are getting:
-
-- 'merge' — the file names a real client file. Taxprep creates it if it is absent, and if it exists offers "Add data to the existing file", which updates in place: returns not in the file survive, slips update rather than duplicate. This is the only route to updating an existing return.
-- 'save_as' — we hold no Client folder for this preparer, so the header is a bare label Taxprep cannot resolve. The import can only create a new file or replace one wholesale, and prompts every time. When you see this, ask them for their Client folder and pass it as client_folder; we remember it and every later export merges.
-
-Do not tell a preparer to open the return first. An import writes the client file and opens nothing — but a return left OPEN silently changes the import to a single segment, which on a coupled file is a run that looks like it worked and did not.
-
-With include_family, the spouse's return rides in the same file under its own header tag. `members` says which returns went in and how many cells each contributed — name them to the preparer, because that file carries every one of those SINs. Dependants are not on that list and are not missing: Taxprep keeps the family on the taxpayer's own return, so a dependant exports as part of it whether or not include_family is set.
-
-Not a read: the CSV carries a cleartext SIN, so the export is a write-class call the user confirms. It changes nothing on the file (audit event only).
+Render a tax file as the Armada T1 file — one JSON document carrying the whole file: every section, instance and field in the names section_describe publishes, the section states, tasks, file log and source-material index — with nothing omitted. Its schema for the year is references/armada-t1-file-<year>.schema.json in this skill, and live at GET /api/tax/file-format/schema?tax_year=<year>. Returns a signed 15-minute download link; `members` lists each file the document carries. The document carries every SIN in clear, so the export is a write-class call the user confirms, never a silent read; it changes nothing on the file (one audit event per file it carries). `manifest` and `written_with_note` are always empty here: every value has a home in the native document.
 
 ## Parameters
 
 - **`tax_file_id`** (string; required) — TaxFile UUID.
-- **`client_folder`** (string; optional) — Preparer's Taxprep Client folder (Windows path).
-  The preparer's Taxprep Client folder, as a full Windows path (typically C:\Users\<them>\Documents\Wolters Kluwer\T1 Taxprep <year>\Client). We remember it per preparer AND tax year (Taxprep keeps one Client folder per year), so ask for it ONCE per year: omit this argument, and if the result comes back with import_mode 'save_as' and an empty client_folder, we hold none for them — then ask, and pass it here. The filename is composed; only the folder is theirs to give.
-- **`client_path`** (string; optional) — Full header path; prefer client_folder.
-  Escape hatch: the entire header string, folder and filename both. Prefer client_folder. Do not construct one by hand.
-- **`language`** (string; optional; one of `en`, `fr`) — Taxprep workstation language.
-  The language of the return's header in Taxprep (en or fr). Defaults to en. It does NOT decide the number format any more — see column_breaks.
-- **`column_breaks`** (string; optional; one of `comma`, `semicolon`)
-  With decimal_separator: the preparer's Taxprep Import/Export > Editing options (Column breaks: comma or semicolon; Decimal separator: period or comma). A per-install setting — Taxprep refuses a file written in the other format as 'Invalid file'. Pass both once when the preparer tells you or when an import came back 'Invalid file'; we remember them per preparer and tax year. Omit them otherwise: the result's number_format says what was used (the year's usual default — 2021 comma/period, 2025 semicolon/period — when nothing is stored).
-- **`decimal_separator`** (string; optional; one of `period`, `comma`)
-  See column_breaks — always given together.
-- **`include_family`** (boolean; optional) — Write the spouse's return into the same file.
-  Write the spouse's return into the same file, the way Taxprep holds a coupled return. Default false. The file then carries the spouse's SIN as well, so only set it when the preparer has said the client file is a coupled one — and tell them whose returns it covers. This is NOT how dependants travel: Taxprep keeps them on the taxpayer's own return, so they export either way and need no flag.
+- **`scope`** (string; optional; one of `household`, `file`)
+  'household' (default) writes the primary file with its spouse's and family members' files as one document; 'file' writes this file alone. Each file in the document imports against its own tax file.
 
 ## taxfile_get — Get tax file
 
 *read-only*
 
-Fetch a TaxFile by UUID. Returns identity (year, status, version, prepare-lock state), family relations (role, family, spouse), embedded client identity, residency (current_province_of_residence, tax_province, residency_type), marital status, key dates (date_of_birth, date_of_death), tax_return_prep_required, gather progress (gather_started, gather_completed) and timestamps. Cross-firm or unknown UUIDs surface as NOT_FOUND so existence never leaks across tenants. Headline only — use section_list + section_read for section-level data.
+Fetch a TaxFile by UUID. Returns identity (year, status, version, prepare-lock state), family relations (role, family, spouse), embedded client identity, residency (tax_province, residency_type), marital status, key dates (date_of_birth, date_of_death), tax_return_prep_required, gather progress (gather_completed) and timestamps. Cross-firm or unknown UUIDs surface as NOT_FOUND so existence never leaks across tenants. Headline only — use section_list + section_read for section-level data.
 
 ## Parameters
 
 - **`tax_file_id`** (string; required) — UUID of the TaxFile.
 
-## taxfile_import — Import from Taxprep
+## taxfile_import — Import an Armada T1 file
 
 *destructive, idempotent*
 
-Read a Personal Taxprep CSV, already uploaded as a source material on the same tax file, into the return. ALWAYS call with dry_run=true first and show the human the counts. Never overwrites a value the return already holds — differing values come back as conflicts and change nothing unless a human explicitly says the file wins (overwrite=true). Cells with no mapping and rows for another person's return are reported in `skipped`; an unmapped value is a question for the preparer, never a value to fill in by hand.
+Read an Armada T1 file into a return: a stored upload on the named tax file, or the document passed as `document` — and WITHOUT a tax_file_id, when the firm received it with no file in hand: the taxpayer's file is found (external id, SIN, or name and date of birth) or opened (create=true), see the tax_file_id note. ALWAYS call with dry_run=true first and show the human the counts: `fields_written` is what would change, `fields_unchanged` what the return already holds. Never overwrites a value the return already holds — differing values come back as conflicts and change nothing unless a human explicitly says the file wins (overwrite=true). A field this year's metadata lacks is in `skipped`, never written silently (`metadata_stamp_matches` false means the document was written against another metadata version). The document's file log and source-material index are never imported, its tasks not yet — each is reported in `not_imported` with the reason; a preparer's applicability decisions are imported.
 
-Why conflicts are left alone: a preparer's correction replaced by a stale figure from a CSV is invisible afterwards. `skipped` is the other half of the report: cells with no mapping, rows belonging to a different person's return in the same file, and codes the registry cannot translate. NEVER fill a skipped value in by hand from what the cell looked like — an unmapped code is a question, not a guess.
-
-Import reads ONE return out of a file, the one this tax file is. A coupled file's other returns are skipped, and so is any return tagged 1000+: Taxprep writes those for dependants it numbers in an order that corresponds to nothing on our side, so placing them would risk landing one child's figures on another. Import each spouse against their own tax file. A dependant's OWN file imports normally — it holds a single return and there is no ordinal to confuse. What a dependant cannot be given is a file holding several returns: there the untagged return is the taxpayer, not them, and every row comes back skipped. Export the dependant's own file and import that.
-
-A registry section or field the platform has retired is REPORTED (MANIFEST_RETIRED_SECTION on export; SKIP_RETIRED_SECTION / SKIP_RETIRED_FIELD on import) rather than refusing the slip.
+A HOUSEHOLD document (scope household) imported against the taxpayer's file imports the household: the primary first, then the spouse's and each dependant's file — found, or opened through the family services and imported. Run dry_run=true first: it is the real run rehearsed and rolled back — it lists what a real run would open (`household[].action = would_create`, no id) with the counts each of those files would take, and leaves nothing behind. A member whose gate does not hold (marital status, the firm preparing the partner's return, dependent_for_support, a collection flag) is reported with the gate's own words — fix the taxpayer's answers on the file, then import again.
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — TaxFile UUID.
-- **`source_material_id`** (string; required) — Stored Taxprep CSV on this tax file.
-  UUID of the SourceMaterial holding the Taxprep CSV. Upload it first with source_material_create + source_material_request_upload; it must belong to this same tax file.
-- **`overwrite`** (boolean; optional) — Replace values the return holds; default false.
+- **`tax_file_id`** (string; optional) — TaxFile UUID; omit with `document` to find/open it.
+  The file to import into. With it, pass source_material_id (a stored upload on that file) or document (the content). WITHOUT it — an Armada T1 file received with no file in hand (SR-240) — pass document: the taxpayer the document names is looked up in the firm's files for its tax year by the client's external id, the SIN, or last name + first name + date of birth, and `target` in the answer says what was found: `matched` (import goes there), `matched_locked` (that file is in Review or later and takes no data — only a new file remains), `suggested` (a name alone; nothing confirms the person — import into it ONLY by naming it as tax_file_id, after the human agrees), `would_create` (no match; a real run opens the client and a Gather file when create=true, stores the document on it as source material, then imports the household). ALWAYS dry_run first and show the human the target; a real run with no decision to make is refused with INVALID_INPUT.
+- **`source_material_id`** (string; optional) — Stored upload on tax_file_id.
+  UUID of the SourceMaterial holding the Armada T1 file. Upload it first with source_material_create + source_material_request_upload; it must belong to tax_file_id. Either this or document, not both.
+- **`document`** (string; optional) — Armada T1 file JSON, when not stored.
+  The Armada T1 file's JSON, as text. Use it for a document that is not stored on a file yet — a received file, with no tax_file_id. On a real run the bytes become a source material on the file they were imported into, so provenance is kept. For a large household document already saved beside the file, prefer the upload route (source_material_request_upload) and source_material_id.
+- **`create`** (boolean; optional) — Without tax_file_id: open a new client + file.
+  Without tax_file_id, a real run opens a new client and a Gather file for the document's taxpayer when no file matches (or the match is locked) — only on the human's explicit instruction, never to get past a `suggested` match: that is a file to name or a client to confirm first.
+- **`overwrite`** (boolean; optional) — Replace held values; default false.
   Replace values the return already holds. Default false, which reports them as conflicts and changes nothing — only set this on an explicit human instruction that the file wins.
-- **`dry_run`** (boolean; optional) — Report only, write nothing; run this first.
+- **`dry_run`** (boolean; optional) — Report only; run first.
   Report what the import would do and write nothing. Run this first and show the human the counts.
 
 ## taxfile_list — List tax files
@@ -589,11 +581,25 @@ Search TaxFiles in one call by name + year + status + family role. Returns flat 
 - **`limit`** (integer; optional; default `50`) — Max rows; capped at 200.
 - **`offset`** (integer; optional; default `0`) — Rows to skip — page with next_offset.
 
+## taxfile_separate — Separate household
+
+*destructive*
+
+Give a spouse's or a family member's file its own household (the inverse of spouse_file_create / dependant_file_create): a spouse separating, a dependant who files as a taxpayer now (18), or the repair of a file whose taxpayer's file is gone (the files list shows those with no taxpayer's file). The file gets a new Family for its year and the Taxpayer role; the spouse link is cleared on both files (the taxpayer's Marital_status answers are the human's to update — the platform sets nothing there); EVERY dependant row that opened this file is REMOVED from the household's files — no support claim survives on a file outside the family — so the one-way projection ends and the identity the row projected is the file's own now; section states recompute for the new role. One file-log entry on the file. Only on an explicit human instruction; ALWAYS dry_run=true first and show the human what would be removed and cleared — a dry run is the real run rehearsed and rolled back. Refused (CONFLICT): a taxpayer's file (it is its own household; the others separate from it), a prepare-locked file, the file or the taxpayer's linked to an iFirm return (a couple is one document — ifirm unlink first). Past Gather only an admin may separate (PERMISSION_DENIED). Returns {id, label, previous_role, previous_family_id, new_family_id (null on a dry run), primary_tax_file_id, spouse_link_cleared, dependant_rows_removed: [{id, on_tax_file_id, on}], section_states} (+ dry_run: true).
+
+## Parameters
+
+- **`tax_file_id`** (string; required) — The spouse's or member's TaxFile UUID.
+- **`dry_run`** (boolean | null; optional) — Rehearse only; run first.
+  Call with dry_run=true FIRST and show the human what the separation removes and clears.
+
 ## taxfile_update_status — Update tax file status
 
 *destructive*
 
 Move a TaxFile to a workflow status (Open → Gather → Prepare → Review → File → Closed; any direction). Open and Gather are ungated. Advancing to Prepare or beyond first reconciles system tasks and Notices, then runs the completeness gate and refuses with one error per cause: INCOMPLETE_FOR_STATUS (a missing required field, a rule violation, an APPLICABLE section still empty — fill it or set NOT_APPLICABLE — or, on a taxpayer's file, family_member_gather_incomplete for each same-year family member whose return the firm prepares and whose own gather is not done) and BLOCKED_BY_TASKS (an open blocking system task; fix the data it points at — only a human dismisses one). Writes nothing else; a refusal leaves the file where it was. Past Gather, input writes turn strict.
+
+Review, File and Closed freeze the return: every write to its data — section writes, instances, applicability, Taxprep import, spouse and dependant files — is refused with CONFLICT until the file is moved back to Prepare or Gather (moving back into Prepare passes the gate again). The file log, tasks and source materials stay open on a frozen file.
 
 Returns {tax_file_id, status, previous_status} on success. An unknown status is INVALID_INPUT listing the valid ones.
 
