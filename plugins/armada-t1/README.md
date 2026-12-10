@@ -13,10 +13,10 @@ firm's own tax software — this plugin builds the inputs.
 - **One skill, `gather`** (`skills/gather/SKILL.md`): instructions Claude
   follows during an intake. It is text only. There are no hooks, no commands,
   no agents, no scripts and no local servers in this plugin.
-- **A reference to the Armada T1 MCP server.** On Claude the server comes from
-  the `armada-t1-mcp` plugin, installed automatically as a dependency. On
-  Codex, which has no plugin dependencies, the same server is declared in
-  `mcp/armada-t1.json`.
+- **A reference to the Armada T1 MCP server.** The plugin carries the
+  connection itself and depends on no other plugin: `.mcp.json` for Claude,
+  `mcp/armada-t1.json` for Codex and `mcp.json` for the portable layout all
+  name the one server below.
 
 ## What it connects to and sends
 
@@ -47,7 +47,7 @@ access at <https://www.blacksparkcorp.com>.
 ```sh
 # Claude Code
 /plugin marketplace add Blackspark/armada-agent-plugins
-/plugin install armada-t1@armada        # pulls armada-t1-mcp in automatically
+/plugin install armada-t1@armada
 
 # Codex
 codex plugin marketplace add https://github.com/Blackspark/armada-agent-plugins.git

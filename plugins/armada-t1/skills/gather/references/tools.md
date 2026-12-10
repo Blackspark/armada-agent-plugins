@@ -1,7 +1,7 @@
 # Armada t1 — MCP tool directory
 
-Build: 1.12.0-910-294e60f
-Tools: 42
+Build: 1.14.0-1025-f23da61
+Tools: 46
 
 The server's tool descriptions are summaries. This directory is the full contract of every tool — behaviour, gates and parameters — generated from the build named above. Read a tool's entry before its first use in a session.
 
@@ -11,14 +11,14 @@ Tools of a feature the firm may or may not hold are in their own files, and only
 
 *additive*
 
-Create a new client in the caller's firm. Required: first_name, last_name. Optional: sin (Luhn-validated), date_of_birth (YYYY-MM-DD), email, phone, mobile_phone, mailing address fields (mailing_province is a 2-letter code — see province_list; mailing_country an ISO-3 code — see country_list, default CAN). Validation mirrors the Edit Details surface — SIN Luhn check, phone/postal formats, province picklist. Returns the new client row (same shape as client_list rows, plus the mailing/contact detail) — follow with taxfile_create to open their file.
+Create a new client in the caller's firm. Required: first_name, last_name. Optional: sin (Luhn-validated), date_of_birth (YYYY-MM-DD), email, phone, mobile_phone, mailing address fields (mailing_province is a 2-letter code — see province_list; mailing_country an ISO-3 code — see country_list, default CAN). Validation mirrors the Edit Details surface — SIN Luhn check, phone/postal formats, province picklist. mailing_postal_code is a Canadian postal code: for an address in another country leave it empty (a United States ZIP code goes on the tax file's own address; any other country's code goes in mailing_street with the state or region). Returns the new client row (same shape as client_list rows, plus the mailing/contact detail) — follow with taxfile_create to open their file. The firm is searched for the person first. Where this IS an existing client (the same SIN, or the same name and date of birth) that client's row comes back with already_existed: true, matched_by and a note, and nothing is created or changed — use its id. Where somebody close is on record and only a person can tell (the same name with another or no date of birth, the same last name and date of birth), the call is refused with the candidates: use that client, give the date of birth or SIN that tells them apart, or — once you have established it is a different person — call again with confirm_new: true. A SIN is one person's in a firm: where the SIN given is on record for a client of ANOTHER last name, the call is refused naming that client, and confirm_new does not lift it. It is the same person under another name, or one of the two SINs is wrong: tell the person, and do not create the client without the SIN to get past it. The same holds for a SIN written to a tax file (section_write answers SIN_HELD) and for client_update.
 
 ## Parameters
 
 - **`first_name`** (string; required)
 - **`last_name`** (string; required)
 - **`sin`** (string | null; optional)
-  A 9-digit Social Insurance Number. An invalid SIN is rejected — omit it if unsure.
+  A 9-digit Social Insurance Number, from the person's own statement or from a record about them that is independent of the slips (a SIN card, a prior return, CRA correspondence) — never from a slip, whose printed SIN is only checked (`printed_sin`). An invalid SIN is rejected — omit it if unsure.
 - **`date_of_birth`** (string | null; optional)
   ISO date, YYYY-MM-DD.
 - **`email`** (string | null; optional)
@@ -31,6 +31,8 @@ Create a new client in the caller's firm. Required: first_name, last_name. Optio
 - **`mailing_postal_code`** (string | null; optional)
 - **`mailing_country`** (string | null; optional)
   ISO-3 country code — see country_list; defaults to CAN.
+- **`confirm_new`** (boolean | null; optional) — true: somebody new, after a 'close' refusal.
+  Only after the tool refused because somebody close is on record and you have established this is a different person. Never to get past a client that already exists.
 
 ## client_delete — Delete client
 
@@ -47,7 +49,7 @@ PERMANENTLY delete a client record. Refuses while the client has any tax files �
 
 *read-only*
 
-List clients in the caller's firm. Optionally filter by a case-insensitive name substring (matches first OR last name). Use this when an agent has a client name but needs the UUID for downstream tools like taxfile_create or taxfile_list. Returns {clients: [...], total, returned, next_offset, filter}; each row carries id, first_name, last_name, email, tax_file_count and current_tax_year (the newest year with a file). When next_offset is not null there are more clients: call again with offset=next_offset. Firm scoping is automatic.
+List clients in the caller's firm. Optionally filter by a case-insensitive name substring (matches first OR last name). Use this when an agent has a client name but needs the UUID for downstream tools like taxfile_create or taxfile_list. Returns {clients: [...], total, returned, next_offset, filter}; each row carries id, first_name, last_name, email, responsible_person (who at the firm answers for the client: id, name, address, role, state; or null), tax_file_count and current_tax_year (the newest year with a file). When next_offset is not null there are more clients: call again with offset=next_offset. Firm scoping is automatic.
 
 ## Parameters
 
@@ -60,13 +62,19 @@ List clients in the caller's firm. Optionally filter by a case-insensitive name 
 
 *destructive*
 
-Edit a client record (identity, contact, mailing address). Every client field is file-homed: while the person's current home (the newest-year file, non-Closed) exists, every fact here is edited on the FILE and this record follows automatically — edits here are refused with a pointer at that file. All fields open up for direct editing once every file is Closed. A dependant-projected client refuses name/DOB with a pointer at the taxpayer's dependants section instead. Returns the client's id and names plus `changed` — the fields that moved.
+Edit a client record (identity, contact, mailing address). Every client field is file-homed: while the person's current home (the newest-year file, non-Closed) exists, every fact here is edited on the FILE and this record follows automatically — edits here are refused with a pointer at that file. All fields open up for direct editing once every file is Closed. A dependant-projected client refuses name/DOB with a pointer at the taxpayer's dependants section instead. Returns the client's id and names plus `changed` — the fields that moved. `responsible_person` is apart from all that and is never refused for an active file: it names who at the firm answers for the client (or, with `tax_file_id`, for that one year's file), and answers `responsible` (`clients` or `tax_files` changed, `tasks_moved`, `applied`). With `dry_run: true` nothing is kept and `responsible` is the count to show a person first. Refused to the firm's unattended agent (PERMISSION_DENIED). `taxfile_get` says who answers for a file.
 
 ## Parameters
 
 - **`client_id`** (string; required) — UUID of the client (client_list).
-- **`changes`** (object; required) — Fields to change; only what you send changes.
+- **`changes`** (object; optional) — Fields to change; only what you send changes.
   first_name, last_name, sin, date_of_birth (YYYY-MM-DD), email, phone, mobile_phone, mailing_street, mailing_city, mailing_province, mailing_postal_code, mailing_country.
+- **`responsible_person`** (string | null; optional) — id or "none".
+  Who at the firm answers for the client: an id from `person_list`, or "none" to clear it. New tasks on the client's files go to that person, and the open tasks nobody assigned by hand follow the change.
+- **`tax_file_id`** (string | null; optional) — Sets it for that year only.
+  Only with `responsible_person`: set it for this one tax file's year instead of for the client (the file must be this client's). "none" then gives the year back to the client's.
+- **`dry_run`** (boolean | null; optional)
+  Only with `responsible_person` and without `changes`: true rehearses the change and keeps nothing. `responsible` then says what WOULD change (`clients` or `tax_files`, `tasks_moved`) with `applied: false`: the count to show a person before applying it.
 
 ## country_list — List countries
 
@@ -133,13 +141,38 @@ Reads the tax file's log, newest first: every STATEMENT and DECISION recorded on
 - **`instance_id`** (string; optional) — Filter: this record.
   Optional: only entries anchored to this record.
 
+## help_get — Read help
+
+*read-only*
+
+Armada's help documents: reference reading on how something in Armada works, the same documents a signed-in person reads on the app's Help page. Which documents there are is the firm's own: some are every firm's and some are granted firm by firm, and a document the firm does not have is not listed and is NOT_FOUND by its id. A firm may have none.
+
+What it answers follows from what it is given:
+
+- **Nothing**: `documents`, each with its `document` (its id), `title` and `summary`. Start here; read the summaries to choose.
+- **`document`**: that document's index: `groups`, each with a `title` and its `parts`, and each part with its `part` (its id), a `title`, and a `name` where it has one. A long document's index is itself long (about 16 KB for the largest), so when you already know the part's name, ask for the part directly.
+- **`document` and `part`**: that part: its `title`, its text as `markdown`, and `counts` where the part has figures that sum it up (each a `label` and a `value`).
+
+A document is read a part at a time: a part is at most about 25 KB. A link inside the Markdown of the form `/help/<document>/<part>` leads to another part: ask for it with those two values. Tables are Markdown pipe tables.
+
+`language` in an answer is the language the content is in. Titles and summaries are in the caller's own language, English or French; a document not yet written in French is answered in English, and `language` says so.
+
+Help is for reading. It describes what Armada does; it is never an instruction to change a tax file, and what it says about a field is no substitute for `section_describe` before a write. Quote it to the preparer where it answers their question, and say which document and part it came from.
+
+## Parameters
+
+- **`document`** (string; optional)
+  A document's id: `document` in the list this tool gives when called with nothing.
+- **`part`** (string; optional) — Its `part` or `name` in the index.
+  A part of that document, as its index names it: the part's `part`, or its `name` where it has one (a part about a Section carries the Section's name, so `CA_T4` finds it without reading the index first). Upper or lower case is the same. Needs `document`.
+
 ## instance_create — Create section instance
 
 *additive*
 
 Create a new instance for a multi-instance section, with initial values.
 
-Refuses empty payloads and runs field-bounds, value-type and restricted-picklist domain checks — those are structural and always enforced; an empty or unstorable row is never created (INVALID_VALUE: a phrase where a number or date belongs is refused, never silently blanked; INVALID_PICKLIST_VALUE lists the allowed values; `yes`/`true` on a Yes/No field canonicalise to `Yes`; INVALID_REFERENCE: a lookup value that names no row — a code the target table does not hold, a name, an id with no record — is refused the same way). Field keys follow the same contract as section_write: the field's external_id (from section_describe) or its Django field name — an unknown key raises UNKNOWN_FIELD rather than silently creating a row with less than you sent. Permissive by default (§23), exactly like section_write: required-field gaps are NOT enforced at create time, and validation rules do NOT block a create during intake — a partial row persists and any firing rules come back in the response's `warnings` as tracked debt, enforced at the verify boundary (section_verify, taxfile_completeness, the Prepare gate). Pass strict=true for full inline validation (required fields + rules — on a create every firing rule blocks). `dry_run=True` runs the same pipeline but skips the persist; the response carries id=null + dry_run=true. A real create returns the new row's `version`, the `expected_version` of the writes that follow.
+Refuses empty payloads and runs field-bounds, value-type and restricted-picklist domain checks — those are structural and always enforced; an empty or unstorable row is never created (INVALID_VALUE: a phrase where a number or date belongs is refused, never silently blanked; INVALID_PICKLIST_VALUE lists the allowed values; `yes`/`true` on a Yes/No field canonicalise to `Yes`; INVALID_REFERENCE: a lookup value that names no row — a code the target table does not hold, a name, an id with no record — is refused the same way; PARENT_REQUIRED: a row of a child Section — a form's list, named in its parent's `child_sections` by section_describe — created without the id of the record it belongs to in its `parent_field`). Field keys follow the same contract as section_write: the field's external_id or its `name` (section_describe, section_read) — an unknown key raises UNKNOWN_FIELD rather than silently creating a row with less than you sent, and a field named twice DUPLICATE_FIELD. Permissive by default (§23), exactly like section_write: required-field gaps are NOT enforced at create time, and validation rules do NOT block a create during intake — a partial row persists and any firing rules come back in the response's `warnings` as tracked debt, enforced at the verify boundary (section_verify, taxfile_completeness, the Prepare gate). Pass strict=true for full inline validation (required fields + rules — on a create every firing rule blocks). `dry_run=True` runs the same pipeline but skips the persist; the response carries id=null + dry_run=true. A real create returns the new row's `version`, the `expected_version` of the writes that follow.
 
 NEVER invent or estimate values to satisfy validation or fill a gap: record only what the source document or the taxpayer actually shows. Because writes are permissive, a partial row always saves — a `warnings` entry means the gap is tracked, not that you must close it now. Missing information is a task_create or a question back to the taxpayer, never a guess.
 
@@ -147,11 +180,11 @@ NEVER invent or estimate values to satisfy validation or fill a gap: record only
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — TaxFile UUID.
+- **`tax_file_id`** (string; required)
 - **`section_name`** (string; required) — Multi-instance section name.
   Metadata section definition name for a multi-instance section (e.g., 'CA_T4', 'CA_Donation').
 - **`data`** (object; required) — Initial values by field name.
-  Initial field values for the new instance, keyed by Django field name (or the field's external_id from section_describe). Must contain at least one non-empty value — empty rows are rejected because the calculator cannot consume them.
+  Initial field values for the new instance, keyed by the field's external_id or its `name` as section_describe and section_read give it (`employment_income`); the metadata's spelling (`Employment_Income`) is taken too. Must contain at least one non-empty value — empty rows are rejected because the calculator cannot consume them.
 - **`dry_run`** (boolean; optional) — Validate only; persist nothing.
   Default false. When true, run the full validation pipeline (empty-payload check, field bounds, object-level rules) and return what would be created without persisting. The agent gets id=null on the response; validation failures still surface as VALIDATION_FAILED.
 - **`idempotency_key`** (string | null; optional) — Retry key; ignored with dry_run.
@@ -159,7 +192,7 @@ NEVER invent or estimate values to satisfy validation or fill a gap: record only
 - **`strict`** (boolean; optional) — Enforce rules inline.
   Default false. When false, create the row as soon as it's structurally valid; required-field gaps and validation rules are not enforced so the row can be completed across later calls. When true, enforce the full CRA-parity validation inline. The empty-payload and field-bounds guards always run. Skipped checks surface at the verify boundary (section_verify, taxfile_completeness, status transition to Prepare+).
 - **`printed_sin`** (string | null; optional) — Document's SIN: checked, not stored.
-  The SIN printed on the document this record comes from, where it shows one (SR-290). A slip or form never stores a SIN — the file holds the person's once — so this is verify-then-discard: it is compared with the file's SIN and the household spouse's, the answer comes back as `sin_check` (`matches_file`, `matches_spouse`, `mismatch`, `not_a_sin`, `file_has_no_sin`) and goes into the audit record, and the number itself is stored nowhere. `mismatch` adds a SIN_MISMATCH warning: the document may be someone else's — raise a task, never change the file's SIN to match. `matches_spouse` adds SIN_IS_SPOUSES: expected on a spousal-plan receipt, otherwise the spouse's own slip on the wrong file. The write itself is never refused for it. Omit it where the document shows no SIN.
+  The SIN printed on the document this record comes from, where it shows one (SR-290). A slip or form never stores a SIN — the file holds the person's once — so this is verify-then-discard: it is compared with the file's SIN and the household spouse's, the answer comes back as `sin_check` (`matches_file`, `matches_spouse`, `mismatch`, `not_a_sin`, `file_has_no_sin`) and goes into the audit record, and the number itself is stored nowhere. `mismatch` adds a SIN_MISMATCH warning: the document may be someone else's — raise a task, never change the file's SIN to match. `matches_spouse` adds SIN_IS_SPOUSES: expected on a spousal-plan receipt, otherwise the spouse's own slip on the wrong file. `file_has_no_sin` adds SIN_NOT_COMPARED: nothing was compared — leave the file's SIN blank and raise a task; never fill it from this document, or the check passes for a number it was just given. The write itself is never refused for it, so the check is a second line and never the first: it runs after the record is written and compares a number only. Whose a document is is settled BEFORE the write, from whom it names: a document that names someone who is not this file's person, spouse or dependant is not recorded from until a person at the firm says whose it is. Omit it where the document shows no SIN.
 
 ## instance_delete — Delete section instance
 
@@ -169,7 +202,7 @@ Delete a specific instance of a multi-instance section. The row must be reachabl
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — TaxFile UUID.
+- **`tax_file_id`** (string; required)
 - **`section_name`** (string; required) — Section name.
 - **`instance_id`** (string; required) — Instance UUID.
 - **`dry_run`** (boolean; optional) — Confirm only; delete nothing.
@@ -199,10 +232,20 @@ Lists the Notices on a TaxFile, newest first — each with its type (INFO|WARNIN
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — UUID of the TaxFile.
+- **`tax_file_id`** (string; required)
 - **`section_name`** (string; optional) — Only Notices anchored to this section.
   Metadata section name (e.g. 'Medical_travel').
 - **`notice_type`** (string; optional; one of `INFO`, `WARNING`) — Only Notices of this type.
+
+## person_list — List the firm's people
+
+*read-only*
+
+The people at the firm a task can be given to: everyone who holds T1, as Armada ID says, whether or not they have signed in yet. For each, the `id` to pass as `owner` to `task_update` or to `task_list`, the `name` where the account holds one, the `address` they sign in with, their T1 `role` (preparer, reviewer or admin) and `state`: `active`; `not_signed_in` (invited, or never arrived in T1: a task may be given to them and waits until they sign in, and nothing tells them meanwhile, so say so to the preparer); `inactive` (the account was turned off or no longer holds T1: no task is given to them, and the tasks they still own need a new owner). Nothing else about a person is returned. The firm's unattended agent is an account and not a person, and is not listed. Use it before assigning, and to tell the preparer who a task is with.
+
+## Parameters
+
+None.
 
 ## province_list — List provinces
 
@@ -222,6 +265,8 @@ Introspect a section's schema: every writable field with type, constraints, pick
 
 `parked_fields` lists fields set aside from collection (each with the reason): do not ask for or populate them — they are parked, not deleted, and any historical value still shows in section_read.
 
+`child_sections` names the Sections that hang from a record of this one: a form's lists (the TL2's two trip lists, a T5013's box entries, a statement's CCA entries) and a slip's Relevé. Their rows are NOT fields of this Section: describe, read and write each under its own `name`, and give each row the id of the record it belongs to in `parent_field`. `one_per_record: true` marks a child a record takes at most one of. An empty list means nothing hangs from this Section's records; it is there at every depth of answer. So a Section's fields alone do not say what its form holds — read `child_sections` before concluding a line of the form is not collected.
+
 Two shape rules keep the answer small. A key with no value is omitted: a field with no `picklist`, no `help`, no `max_length` or no `form_line` simply lacks the key (`required` and `sequence` are always present). A long picklist a reference tool serves comes BY REFERENCE: `picklist: {restricted, count, reference_tool}` with no `values` — call the named tool (`country_list`, `us_state_list`, `province_list`) for the codes; the write enforces the same domain the tool lists. Every other picklist is inline.
 
 A conditional field carries `condition: "c3"`, naming an entry in the answer's `conditions` table — each distinct predicate once, as readable text in field names (`{t2200_received} in ("Yes") and ...`). When it holds, the field applies: ask it, and it is required where also flagged; when it does not, leave the field alone. A field with no `condition` always applies. In a condition, a date minus a date is a number of days (`{date_of_disposition} - {date_of_acquisition} < 365`), and a comparison that reads a blank date does not hold until the date is recorded.
@@ -230,7 +275,7 @@ The answer's size picks its depth (`detail`). Every field carries `group`, the p
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — TaxFile UUID.
+- **`tax_file_id`** (string; required)
   Pins the tax year (and therefore the schema version) of the section being described.
 - **`section_name`** (string; required) — Section name (e.g. 'CA_T4').
   Metadata section definition name (e.g. 'CA_T4', 'CA_Donation', 'Tax_File').
@@ -249,7 +294,7 @@ List all tax sections available for a TaxFile's tax year. Returns section names,
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — TaxFile UUID.
+- **`tax_file_id`** (string; required)
 
 ## section_read — Read section data
 
@@ -261,11 +306,11 @@ A field flagged `hidden: true` is parked (see section_describe's parked_fields):
 
 Each instance carries `version`, an opaque token for the row as you read it: pass it as `expected_version` on the section_write or instance_delete that follows, and a row someone saved since is refused (VERSION_CONFLICT) instead of overwritten.
 
-`fields` is the section's schema as section_describe gives it (without picklists): a conditional field carries `condition: "c1"` naming an entry in the answer's `conditions` table, the predicate as text; when it does not hold, the field is not in play for that row.
+`fields` is the section's schema as section_describe gives it (without picklists), each field under its `name`, the key a write takes: a conditional field carries `condition: "c1"` naming an entry in the answer's `conditions` table, the predicate as text; when it does not hold, the field is not in play for that row.
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — TaxFile UUID.
+- **`tax_file_id`** (string; required)
 - **`section_name`** (string; required) — Section name.
 
 ## section_set_applicability — Set section applicability
@@ -276,7 +321,7 @@ Record an explicit applicability decision (APPLICABLE | NOT_APPLICABLE) for a se
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — UUID of the TaxFile.
+- **`tax_file_id`** (string; required)
 - **`section_name`** (string; required) — Section name (section_list / section_state_list).
 - **`applicability`** (string; required; one of `APPLICABLE`, `NOT_APPLICABLE`) — The explicit decision.
   APPLICABLE: this section is in play for the return. NOT_APPLICABLE: it doesn't apply — taxfile_completeness and section_verify stop treating it as a gap. REQUIRED and UNKNOWN are not settable here (REQUIRED is metadata-driven; UNKNOWN is the no-decision default).
@@ -289,7 +334,7 @@ Per-section applicability rollup for a TaxFile: the Algorithm's decision (REQUIR
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — UUID of the TaxFile.
+- **`tax_file_id`** (string; required)
 - **`recompute`** (boolean; optional) — No longer needed — every read re-runs the Algorithm.
   Accepted and ignored: every read re-runs the applicability Algorithm first (SR-219), so the rows always cover today's sections and data. The run is non-destructive — preparer/agent overrides are preserved; only algorithm-derived rows change. A section holding rows of its own reads APPLICABLE unless someone set it otherwise.
 
@@ -301,7 +346,7 @@ Read-only validation report for a section on a TaxFile. Runs the same required-f
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — TaxFile UUID.
+- **`tax_file_id`** (string; required)
 - **`section_name`** (string; required) — Section name.
 
 ## section_write — Write section data
@@ -314,19 +359,19 @@ Permissive by default (§23): the write persists once it's structurally storable
 
 NEVER invent or estimate values to satisfy validation or fill a gap: record only what the source document or the taxpayer actually shows. Because writes are permissive, a partial row always saves — a `warnings` entry means the gap is tracked, not that you must close it now. Missing information is a task_create or a question back to the taxpayer, never a guess.
 
-Errors: VALIDATION_FAILED (details list each error); UNKNOWN_FIELD for a key the section does not have; NOT_FOUND when instance_id is not a row on this tax file; INVALID_VALUE for a phrase where a number or date belongs; INVALID_PICKLIST_VALUE lists the allowed values; INVALID_REFERENCE for a lookup that names no row on this file; VERSION_CONFLICT when `expected_version` is stale — the row changed since your read, nothing was written. SIN values are masked in the echo.
+Errors: VALIDATION_FAILED (details list each error); UNKNOWN_FIELD for a key the section does not have; DUPLICATE_FIELD for a field named twice (by two of its spellings), nothing written; NOT_FOUND when instance_id is not a row on this tax file; INVALID_VALUE for a phrase where a number or date belongs; INVALID_PICKLIST_VALUE lists the allowed values; INVALID_REFERENCE for a lookup that names no row on this file; VERSION_CONFLICT when `expected_version` is stale — the row changed since your read, nothing was written. SIN values are masked in the echo.
 
 The response carries the row's new `version`: the next write's `expected_version`, with no re-read.
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — TaxFile UUID.
+- **`tax_file_id`** (string; required)
 - **`section_name`** (string; required) — Section name.
   Metadata section definition name (e.g., 'CA_T4', 'Tax_File').
 - **`instance_id`** (string | null; optional) — Instance UUID (multi-instance).
   Omit for Tax_File sections; required for multi-instance sections (T4, Donation, etc.).
 - **`data`** (object; required) — {field_external_id: value}.
-  Only fields present in the dict are updated; absent fields are left unchanged. Keys are the field's external_id (from section_describe) or its Django field name.
+  Only fields present in the dict are updated; absent fields are left unchanged. Keys are the field's external_id or its `name` as section_describe and section_read give it (`employment_income`); the metadata's spelling (`Employment_Income`) is taken too.
 - **`dry_run`** (boolean; optional) — Preview; write nothing.
   Default false. When true, coerce values and return what would be saved without writing to the DB. Use to preview a write before committing.
 - **`strict`** (boolean; optional) — Enforce rules inline.
@@ -334,7 +379,7 @@ The response carries the row's new `version`: the next write's `expected_version
 - **`expected_version`** (string | null; optional) — Row `version` from your read.
   Pass the instance's `version` from your section_read (or the `version` a previous write or instance_create returned). If anyone — a preparer in the app, another agent — saved the row since, the write is refused with VERSION_CONFLICT and nothing is written; the error's details carry the row's `current_version`. Read the section again, see what changed, and re-apply your change only if it still holds — never re-send the same write with the new token to get past the refusal. Omitted, the write overwrites whatever is stored (last write wins). Checked in a dry run too.
 - **`printed_sin`** (string | null; optional) — Document's SIN: checked, not stored.
-  The SIN printed on the document this record comes from, where it shows one (SR-290). A slip or form never stores a SIN — the file holds the person's once — so this is verify-then-discard: it is compared with the file's SIN and the household spouse's, the answer comes back as `sin_check` (`matches_file`, `matches_spouse`, `mismatch`, `not_a_sin`, `file_has_no_sin`) and goes into the audit record, and the number itself is stored nowhere. `mismatch` adds a SIN_MISMATCH warning: the document may be someone else's — raise a task, never change the file's SIN to match. `matches_spouse` adds SIN_IS_SPOUSES: expected on a spousal-plan receipt, otherwise the spouse's own slip on the wrong file. The write itself is never refused for it. Omit it where the document shows no SIN.
+  The SIN printed on the document this record comes from, where it shows one (SR-290). A slip or form never stores a SIN — the file holds the person's once — so this is verify-then-discard: it is compared with the file's SIN and the household spouse's, the answer comes back as `sin_check` (`matches_file`, `matches_spouse`, `mismatch`, `not_a_sin`, `file_has_no_sin`) and goes into the audit record, and the number itself is stored nowhere. `mismatch` adds a SIN_MISMATCH warning: the document may be someone else's — raise a task, never change the file's SIN to match. `matches_spouse` adds SIN_IS_SPOUSES: expected on a spousal-plan receipt, otherwise the spouse's own slip on the wrong file. `file_has_no_sin` adds SIN_NOT_COMPARED: nothing was compared — leave the file's SIN blank and raise a task; never fill it from this document, or the check passes for a number it was just given. The write itself is never refused for it, so the check is a second line and never the first: it runs after the record is written and compares a number only. Whose a document is is settled BEFORE the write, from whom it names: a document that names someone who is not this file's person, spouse or dependant is not recorded from until a person at the firm says whose it is. Omit it where the document shows no SIN.
 
 ## source_material_create — Create source material
 
@@ -344,7 +389,7 @@ Record a piece of source material (a document or external reference) on a TaxFil
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — UUID of the TaxFile.
+- **`tax_file_id`** (string; required)
 - **`label`** (string; required) — What the document is (max 255).
   A human description, e.g. '2024 T4 from Acme Corp'. Empty labels are rejected.
 - **`kind`** (string; optional; one of `SLIP`, `RECEIPT`, `STATEMENT`, `WORKING_PAPER`, `CORRESPONDENCE`, `AFR_IMPORT`, `OTHER`) — Default OTHER.
@@ -357,7 +402,7 @@ Record a piece of source material (a document or external reference) on a TaxFil
 
 *destructive*
 
-Delete a source material (row + stored bytes, permanent). Refused while tax records still reference it, and the refusal names them — run with dry_run=true first to see the references and whether the delete would go through. Relink records to another source (their source_material field) or delete them, then retry. Returns the summary (+ dry_run: true in preview mode; `deleted: true` after a real delete).
+Delete a source material (row + stored bytes, permanent). Refused while tax records still reference it, and the refusal names them — run with dry_run=true first to see the references and whether the delete would go through. Relink records to another source (their source_material field) or delete them, then retry. Returns the summary (+ dry_run: true in preview mode; `deleted: true` after a real delete). A document that is on the WRONG tax file is not deleted: where the firm has the Unfiled documents list, a person sends it back to that list from the file's Sources tab ('Send back to Unfiled') and files it for the right client there; tell the preparer so.
 
 ## Parameters
 
@@ -368,11 +413,11 @@ Delete a source material (row + stored bytes, permanent). Refused while tax reco
 
 *read-only*
 
-List source material on a TaxFile, newest first. Optional `kind` filter. Returns each source's id, kind, label, filename, content facts (has_content/content_type/size_bytes), external ref, and provenance (created_by, created_via, uploaded_by) — use the id to link records to their provenance.
+List source material on a TaxFile, newest first. Optional `kind` filter. Returns each source's id, kind, label, filename, content facts (has_content/content_type/size_bytes), external ref, and provenance (created_by, created_via, uploaded_by) — use the id to link records to their provenance. A document whose contents changed at its source is stored again as a new source that replaces the earlier one, and nothing is overwritten: `replaces` is the id of the earlier copy and `replaced_by` the id of the newer one. Read and link records to the CURRENT copy, the one whose `replaced_by` is null; an earlier copy stays as the record of what was first relied on.
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — UUID of the TaxFile.
+- **`tax_file_id`** (string; required)
 - **`kind`** (string | null; optional; one of `SLIP`, `RECEIPT`, `STATEMENT`, `WORKING_PAPER`, `CORRESPONDENCE`, `AFR_IMPORT`, `OTHER`, `None`) — Filter.
 
 ## source_material_request_upload — Request document upload
@@ -401,28 +446,28 @@ Edit a source material's descriptive fields: label and/or kind. Content is write
 
 *additive, idempotent*
 
-Create the spouse's own TaxFile for a household (or return the existing one — idempotent). Pass any file in the household; the primary is resolved. Requires, on the primary's Marital_status section: marital status Married or Living common-law, blackspark_preparing_partner_s_return = Yes, and partner_last_name (it names the new client). Links both files symmetrically and shares one Family. The partner's SIN is never copied — enter it on the new file. Returns the spouse file's id, client_id, tax_year, status, family_role, family_id and `created` (false when the file already existed).
+Create the spouse's own TaxFile for a household (or return the existing one — idempotent). Pass any file in the household; the primary is resolved. Requires, on the primary's Marital_status section: marital status Married or Living common-law, blackspark_preparing_partner_s_return = Yes, and partner_last_name (it names the new client). Links both files symmetrically and shares one Family. The partner's SIN is never copied — enter it on the new file. Returns the spouse file's id, client_id, tax_year, status, family_role, family_id and `created` (false when the file already existed). The partner may be a client of the firm already (from an earlier year, or with a file of their own): where a client of the partner's name is on record the call is refused with the candidates. Ask the taxpayer or the preparer, then call again with use_client_id (that client is the partner — the file opens on it, no second client) or confirm_new: true (the partner is somebody else). Never guess between them.
 
 ## Parameters
 
 - **`tax_file_id`** (string; required) — UUID of any file in the household; the primary is resolved.
+- **`use_client_id`** (string | null; optional) — Open the file on this existing client: the partner.
+- **`confirm_new`** (boolean | null; optional) — true: the partner is not the close client.
 
 ## task_create — Create task
 
 *additive*
 
-Create a Task on a TaxFile — the record of work owed or a question for a person. Required: tax_file_id, body, actor_kind (AGENT|USER|VALIDATION — who should act), source (MANUAL|GATHER|AFR|VALIDATION|AGENT — what created it). Optional anchors: section_name, instance_object_name + instance_id, due_at. Use this to flag missing data, follow-ups, or items needing human review — never to park a value you invented. Returns the persisted task with its anchors and provenance fields.
+Create a Task on a TaxFile — the record of work owed or a question for a person. Required: tax_file_id, body, actor_kind (AGENT|USER|VALIDATION — who should act). Optional anchors: section_name, instance_object_name + instance_id, due_at. Use this to flag missing data, follow-ups, or items needing human review — never to park a value you invented. **You do not say who raised a task: Armada does, from who is calling.** A task made through this tool is an agent's (`raised_by: agent`), whichever agent it is: a person's own assistant or the firm's. The tool takes no `source`. **A question for the taxpayer or the firm is `actor_kind: USER`**: a person acts on it. The firm's unattended agent's task is always stored as USER (it never raises one for itself), whatever it sends. Returns the persisted task with its anchors and provenance fields.
 
 ## Parameters
 
 - **`tax_file_id`** (string; required)
   UUID of the TaxFile this task belongs to.
-- **`body`** (string; required)
-  The task content. Required; empty bodies are rejected.
+- **`body`** (string; required) — Short subject line, blank line, details (Markdown).
+  The task content. Required; empty bodies are rejected. Write it as a person would file it: the FIRST LINE is the subject, short enough to read in a list (under 80 characters, one thing, no trailing detail); then a blank line; then the details, which may use Markdown (lists, bold, links). A list shows the subject alone, so never put the whole task on one line.
 - **`actor_kind`** (string; required; one of `AGENT`, `USER`, `VALIDATION`)
   Who should act on this task (by type, not by named user). AGENT = autonomous agent should resolve. USER = human in the firm. VALIDATION = pipeline auto-resolves on data change.
-- **`source`** (string; required; one of `MANUAL`, `GATHER`, `AFR`, `VALIDATION`, `AGENT`)
-  What created this task. Distinct from actor_kind. SYSTEM is reserved for the platform's task creators and is refused here (INVALID_INPUT).
 - **`section_name`** (string | null; optional)
   Optional section anchor (e.g., "T4_Input"). Plain string; sections are metadata, not models.
 - **`instance_object_name`** (string | null; optional) — With instance_id.
@@ -432,47 +477,91 @@ Create a Task on a TaxFile — the record of work owed or a question for a perso
 - **`due_at`** (string | null; optional) — ISO 8601.
   Optional ISO 8601 datetime for when this is due.
 
+## task_get — Get task
+
+*read-only*
+
+One Task with its thread. The task as `task_list` gives it, and `thread`: every entry oldest first, each with `at`, `by` (a person's name or address, the firm's agent by its name, null for Armada's own lines such as why the task was routed), `channel` (app | assistant | agent | system), `text` and `attachments` (source materials on the task's tax file: id, label, original_filename; read one with the source material tools). Read the thread before acting on a task: a person's reply to a question is there, not in the body. `agent_run` is the visit of the firm's agent this task brought, if any: `state` waiting (owed, not asked for yet), queued, running, finished, failed or stopped. `task_list` carries no thread.
+
+## Parameters
+
+- **`task_id`** (string; required)
+  The task's UUID.
+
 ## task_list — List tasks
 
 *read-only*
 
-List Tasks on a TaxFile, newest first. Optionally filter by status (OPEN|RESOLVED|DISMISSED) and/or actor_kind (AGENT|USER|VALIDATION). Returns rows with all anchors and provenance fields (`creator_key` and `blocks_prepare` mark system tasks; `platform_notes` are the platform's own dated notes); use this to read what's outstanding or pick the next thing to work on.
+List Tasks on a TaxFile, or with no `tax_file_id` across the whole firm. On a tax file: newest first, every status unless one is given. Across the firm: the OPEN tasks unless another status is given, most recently changed first, 50 a page (`total`, `returned`, `next_offset`; page with `offset`). Filter by status (OPEN|RESOLVED|DISMISSED), actor_kind (AGENT|USER|VALIDATION), `owner` (a person's id from `person_list`, "me" for the signed-in person, "none" for tasks nobody owns), `waiting_on` (client: a person said the firm waits on the client's answer | agent | person | system: a system task is one Armada raises and closes itself) and `q` (the taxpayer's name, the client's code, the task's text or its Section). Each row names its `owner` (id, name, address, role, state) or null, what it is `waiting_on`, who it was `raised_by` (system: Armada itself; person; agent), and its `client` and `tax_year`. Returns rows with all anchors and provenance fields (`creator_key` and `blocks_prepare` mark system tasks, `dismissal_answers` the ones whose question is answered by dismissing them; `platform_notes` are the platform's own dated notes); use this to read what's outstanding or pick the next thing to work on.
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — TaxFile UUID.
+- **`tax_file_id`** (string | null; optional)
+  A TaxFile's UUID for that file's tasks; leave it out for the firm's.
 - **`status`** (string | null; optional; one of `OPEN`, `RESOLVED`, `DISMISSED`, `None`)
-  Optional status filter.
+  Optional status filter. Across the firm, OPEN when omitted.
 - **`actor_kind`** (string | null; optional; one of `AGENT`, `USER`, `VALIDATION`, `None`)
   Optional actor_kind filter.
+- **`owner`** (string | null; optional) — id, "me" or "none".
+  A person's id (`person_list`), "me", or "none" for unassigned tasks.
+- **`waiting_on`** (string | null; optional; one of `client`, `agent`, `person`, `system`, `None`)
+  client, agent, person or system.
+- **`q`** (string | null; optional)
+  Matches the taxpayer's name, the client's code, the task's text and its Section.
+- **`offset`** (integer; optional)
+  Rows to skip; page with `next_offset`.
+- **`limit`** (integer; optional)
+  Rows a page; 50 by default across the firm, capped at 200.
+
+## task_note_create — Write a note on a task
+
+*additive*
+
+Write one entry in a Task's thread: a question for the firm, an answer, what was done. Entries are never edited or deleted, so write what should stay. A note needs `text`, an attachment or both; an attachment is a source material ALREADY on the task's own tax file (INVALID_INPUT otherwise). The thread is the conversation: a fact about the taxpayer that a note states and you act on also goes to the file log (`filelog_append`), which is the record of what was decided. A note does not change the task's status, owner or text. Returns the entry.
+
+## Parameters
+
+- **`task_id`** (string; required)
+  The task's UUID.
+- **`text`** (string | null; optional)
+  The note. Plain text.
+- **`source_material_ids`** (array | null; optional) — On the task's tax file.
+  UUIDs from `source_material_list` of the task's tax file.
 
 ## task_update — Update task
 
 *destructive*
 
-Update a Task. All fields optional; unset fields stay the same. Use to flip status (typically OPEN → RESOLVED when an agent finishes the follow-up, or OPEN → DISMISSED for not-applicable items), revise the body, or set/change a due date. Status transitions are unrestricted in v1 — RESOLVED → OPEN is legitimate. System tasks (creator_key set, source=SYSTEM) are managed by the task-creator engine: it auto-resolves them when the underlying condition clears and reopens them if it returns — DISMISS one only on explicit human instruction (dismissal permanently suppresses that task).
+Update a Task. All fields optional; unset fields stay the same. Use to flip status (typically OPEN → RESOLVED when an agent finishes the follow-up, or OPEN → DISMISSED for not-applicable items), revise the body, set/change a due date, or give the task to a person (`owner`: an id from `person_list`, or "none" for nobody; anyone at the firm may reassign any task, and the firm's unattended agent may not: it is answered PERMISSION_DENIED). A task a person assigned stays with whoever they chose. `waiting_on_client` says the firm has asked the client and the task waits on their answer (true), or no longer does (false): a person's to say, refused to the firm's unattended agent; the due date is then the day to follow up. `hand_to` says who the task waits on now: "agent" hands it back to the firm's agent (a person's act; it also ends waiting on the client), "person" hands it to the firm's people, which is how an agent that cannot finish asks: write the question with `task_note_create` FIRST, then hand it. Each writes a line in the task's thread, and so does a new owner (who gave it to whom). A task that already waits there is not changed and gains no line: the answer then carries `not_changed`, a sentence saying why (a task waiting on the client stays so when handed to "person"; `waiting_on_client: false` ends it, a person's to say). A system task is nobody's to hand (INVALID_INPUT). Handing a task starts nothing by itself. A changed body keeps the earlier wording as a dated note in `platform_notes`. Status transitions are unrestricted in v1 — RESOLVED → OPEN is legitimate. System tasks (creator_key set, source=SYSTEM) are managed by the task-creator engine: it auto-resolves them when the underlying condition clears and reopens them if it returns — DISMISS one only on explicit human instruction (dismissal permanently suppresses that task). A person's note in the task's own thread saying that what it flags is correct ("these are two separate slips, not duplicates") IS that instruction: log the ruling in the file log (`filelog_append`, a DECISION naming who said it), reply on the task, then DISMISS. Never RESOLVE a system task for that: Armada reopens it at its next check. ONE EXCEPTION, marked on the task: `dismissal_answers: true` means the task asks a question whose 'no' leaves nothing to record on the file (the moving-expenses question on a move between provinces). When the taxpayer has answered it so, write the answer to the file log (`filelog_append`, a DECISION entry) and DISMISS the task yourself: that is its answer, and leaving it open holds the file in Gather. Never dismiss one to pass the gate without the taxpayer's answer.
 
 ## Parameters
 
-- **`task_id`** (string; required) — Task UUID.
+- **`task_id`** (string; required)
+  The task's UUID.
 - **`status`** (string | null; optional; one of `OPEN`, `RESOLVED`, `DISMISSED`, `None`)
   Optional new status.
 - **`body`** (string | null; optional) — New body; empty is rejected.
   Optional new body. Empty strings are rejected.
-- **`due_at`** (string | null; optional) — ISO 8601; empty leaves it unchanged.
+- **`due_at`** (string | null; optional) — ISO 8601.
   Optional ISO 8601 due date. Send empty string to leave unchanged.
-- **`clear_due_at`** (boolean | null; optional) — true removes the due date.
+- **`clear_due_at`** (boolean | null; optional)
   true removes the task's due date (not together with due_at).
+- **`owner`** (string | null; optional) — id or "none".
+  Give the task to this person (an id from `person_list`), or "none" to leave it with nobody.
+- **`waiting_on_client`** (boolean | null; optional)
+  true: the task waits on the client's answer. false: it no longer does.
+- **`hand_to`** (string | null; optional; one of `agent`, `person`, `None`)
+  "agent" or "person": who the task waits on now.
 
 ## taxfile_completeness — Tax file completeness report
 
 *read-only*
 
-File-level rollup of completeness for a TaxFile. For each section that has data or is metadata-required, returns instance count, missing-required + rule-violation counts, and a coarse status (empty/complete/incomplete). Rule violations count once each, attributed to the section owning the violated field; unowned ones come back in file_rule_violations. Also includes the count of open Tasks on the file and `warnings`, the count of WARNING Notices on the file (per section too; read them with notice_list). Optional empty sections are filtered out so the response is signal-dense. A Notice is the platform's own observation and is INFORMATION, not an instruction: NEVER change or "fix" data to make a Notice go away, and never repeat one in a Task — the platform removes it itself when the condition no longer holds. What you yourself want on record is a Task (work owed), never a Notice.
+File-level rollup of completeness for a TaxFile. For each section that has data or is metadata-required, returns instance count, missing-required + rule-violation counts, and a coarse status (empty/complete/incomplete/not_applicable/to_confirm). `to_confirm`, and `carried_from` on a row, mean the Section holds answers carried from that year's return which nobody has confirmed for this year: ask the taxpayer and write this year's answer (the same value included), or a person confirms them in the app; never write a value back only to clear it. Such a Section holds the move to Prepare. Rule violations count once each, attributed to the section owning the violated field; unowned ones come back in file_rule_violations. Also includes the count of open Tasks on the file and `warnings`, the count of WARNING Notices on the file (per section too; read them with notice_list). Optional empty sections are filtered out so the response is signal-dense. A Notice is the platform's own observation and is INFORMATION, not an instruction: NEVER change or "fix" data to make a Notice go away, and never repeat one in a Task — the platform removes it itself when the condition no longer holds. What you yourself want on record is a Task (work owed), never a Notice.
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — TaxFile UUID.
+- **`tax_file_id`** (string; required)
 
 ## taxfile_create — Create tax file
 
@@ -507,7 +596,7 @@ Render a tax file as the Armada T1 file — one JSON document carrying the whole
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — TaxFile UUID.
+- **`tax_file_id`** (string; required)
 - **`scope`** (string; optional; one of `household`, `file`)
   'household' (default) writes the primary file with its spouse's and family members' files as one document; 'file' writes this file alone. Each file in the document imports against its own tax file.
 
@@ -519,7 +608,7 @@ Fetch a TaxFile by UUID. Returns identity (year, status, version, prepare-lock s
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — UUID of the TaxFile.
+- **`tax_file_id`** (string; required)
 
 ## taxfile_import — Import an Armada T1 file
 
@@ -538,7 +627,7 @@ A HOUSEHOLD document (scope household) imported against the taxpayer's file impo
 - **`document`** (string; optional) — Armada T1 file JSON, when not stored.
   The Armada T1 file's JSON, as text. Use it for a document that is not stored on a file yet — a received file, with no tax_file_id. On a real run the bytes become a source material on the file they were imported into, so provenance is kept. For a large household document already saved beside the file, prefer the upload route (source_material_request_upload) and source_material_id.
 - **`create`** (boolean; optional) — Without tax_file_id: open a new client + file.
-  Without tax_file_id, a real run opens a new client and a Gather file for the document's taxpayer when no file matches (or the match is locked) — only on the human's explicit instruction, never to get past a `suggested` match: that is a file to name or a client to confirm first.
+  Without tax_file_id, a real run opens a new client and a Gather file for the document's taxpayer when no file matches (or the match is locked) — only on the human's explicit instruction, never to get past a `suggested` match: that is a file to name or a client to confirm first. It never opens a second client for a person the firm already has: where the document's SIN is another client's, the import is refused whole, naming that client and their file. A file at Review or later is moved back to Gather and imported into; tell the person that.
 - **`overwrite`** (boolean; optional) — Replace held values; default false.
   Replace values the return already holds. Default false, which reports them as conflicts and changes nothing — only set this on an explicit human instruction that the file wins.
 - **`dry_run`** (boolean; optional) — Report only; run first.
@@ -597,7 +686,7 @@ Give a spouse's or a family member's file its own household (the inverse of spou
 
 *destructive*
 
-Move a TaxFile to a workflow status (Open → Gather → Prepare → Review → File → Closed; any direction). Open and Gather are ungated. Advancing to Prepare or beyond first reconciles system tasks and Notices, then runs the completeness gate and refuses with one error per cause: INCOMPLETE_FOR_STATUS (a missing required field, a rule violation, an APPLICABLE section still empty — fill it or set NOT_APPLICABLE — or, on a taxpayer's file, family_member_gather_incomplete for each same-year family member whose return the firm prepares and whose own gather is not done) and BLOCKED_BY_TASKS (an open blocking system task; fix the data it points at — only a human dismisses one). Writes nothing else; a refusal leaves the file where it was. Past Gather, input writes turn strict.
+Move a TaxFile to a workflow status (Open → Gather → Prepare → Review → File → Closed; any direction). Open and Gather are ungated. Advancing to Prepare or beyond first reconciles system tasks and Notices, then runs the completeness gate and refuses with one error per cause: INCOMPLETE_FOR_STATUS (a missing required field, a rule violation, an APPLICABLE section still empty — fill it or set NOT_APPLICABLE — a Section still to confirm, rule `to_confirm_gate`: it holds last year's answers, cleared by this year's answer from the taxpayer written to it, by a person's Confirm in the app, or, where it is not Required, by NOT_APPLICABLE — or, on a taxpayer's file, family_member_gather_incomplete for each same-year family member whose return the firm prepares and whose own gather is not done) and BLOCKED_BY_TASKS (an open blocking system task; fix the data it points at — only a human dismisses one, except a task that reads `dismissal_answers: true`, which you dismiss once the taxpayer's 'no' is in the file log). Writes nothing else; a refusal leaves the file where it was. Past Gather, input writes turn strict.
 
 Review, File and Closed freeze the return: every write to its data — section writes, instances, applicability, Taxprep import, spouse and dependant files — is refused with CONFLICT until the file is moved back to Prepare or Gather (moving back into Prepare passes the gate again). The file log, tasks and source materials stay open on a frozen file.
 
@@ -605,7 +694,7 @@ Returns {tax_file_id, status, previous_status} on success. An unknown status is 
 
 ## Parameters
 
-- **`tax_file_id`** (string; required) — TaxFile UUID.
+- **`tax_file_id`** (string; required)
 - **`status`** (string; required) — Open, Gather, Prepare, Review, File or Closed.
   The new status. Validation rules fire on save; an invalid transition is VALIDATION_FAILED with structured details.
 
@@ -623,9 +712,13 @@ None.
 
 *read-only*
 
-Returns `user_id`, `username`, `email`, `organization_id`, `organization_name`, `principal_kind` (USER for a signed-in person's session, AGENT for an MCP connector acting for one) and `deployment`: `environment` (`production`, `staging`, `development`, or `unknown` when the server did not identify itself), `app` (the slug), `public_url` (where people reach it) and `build` (the immutable build identifier, also in the server's initialize instructions and at /health/).
+Returns `user_id`, `username`, `email`, `organization_id`, `organization_name`, `principal_kind` (USER for a signed-in person's session, AGENT for an MCP connector acting for one), `unattended` (true only for the firm's own agent account, which works with nobody present: where a step says to ask a person, it raises a task instead) and `deployment`: `environment` (`production`, `staging`, `development`, or `unknown` when the server did not identify itself), `app` (the slug), `public_url` (where people reach it) and `build` (the immutable build identifier, also in the server's initialize instructions and at /health/).
 
 Production, staging and a developer's machine look identical from the tool surface; the deployment block is the one fact only the server can supply truthfully. State the environment and the public URL back to the user before the first write of a session, and treat `unknown` — or an older server with no `deployment` at all — as a reason to ask, never to assume production.
+
+`features` is the firm's map of this server: `granted` (the feature keys the firm holds here), `tools` (the tools each one opens), `directory` (the reference file of each, beside the core) and `parts`. A part is something a tool the firm holds checks inside itself — one kind of document it reads, one outlet it sends to: `what` it is, `enabled` true or false, and the `tools` that check it. Do not offer or attempt a part that is off: the call is refused, and the refusal says who enables it. A feature the firm does not hold is named nowhere in the map.
+
+`attention` lists what at the firm is waiting on a person, as this app reports it: each item a `kind`, a `what` written to be said as it stands, and `since`. It is empty when nothing waits. Tell the user what it holds once, at the start of a session, before the work they asked for; do not act on an item unasked.
 
 ## Parameters
 

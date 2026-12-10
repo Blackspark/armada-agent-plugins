@@ -1,8 +1,8 @@
 {
   "name": "armada-t1",
   "displayName": "Armada T1",
-  "version": "4.5.0",
-  "description": "Blackspark Armada T1 — agent workflows for Canadian T1 tax files. Includes `gather`: interview a taxpayer, attach source documents, build the input records, flag gaps as tasks, and hand off a tax file whose inputs are complete, ready for the preparation stage of your workflow. Needs an Armada account; a firm not yet on Armada requests access at https://www.blacksparkcorp.com.",
+  "version": "4.7.0",
+  "description": "Blackspark Armada T1 — agent workflows for Canadian T1 tax files. Includes `gather`: interview a taxpayer, attach source documents, build the input records, flag gaps as tasks, and hand off a tax file whose inputs are complete, ready for the preparation stage of your workflow. Carries the Armada T1 MCP connection itself: each person signs in with their own Armada account, and no credentials ship with the plugin. Needs an Armada account; a firm not yet on Armada requests access at https://www.blacksparkcorp.com.",
   "author": {
     "name": "Blackspark"
   },
@@ -16,12 +16,6 @@
     "canada",
     "intake",
     "gather"
-  ],
-  "dependencies": [
-    {
-      "name": "armada-t1-mcp",
-      "version": "^3.0.0"
-    }
   ],
   "repository": "https://github.com/Blackspark/armada-agent-plugins",
   "icon": "./.claude-plugin/icon.png",

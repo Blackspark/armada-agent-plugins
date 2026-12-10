@@ -1,13 +1,16 @@
 # Blackspark Armada — agent plugins
 
-The packages that plug **Armada** into an AI agent: an MCP connector and the
-agent workflows that use it, installable into Claude Code, Claude Desktop,
+The packages that plug **Armada** into an AI agent: the agent workflows and
+the MCP connection each one carries, installable into Claude Code, Claude Desktop,
 claude.ai and Codex from this one repository.
 
 | Plugin | What it is |
 |---|---|
-| [`armada-t1`](plugins/armada-t1) | Agent workflows for Canadian T1 tax files — the `gather` intake skill. Install this one. |
-| [`armada-t1-mcp`](plugins/armada-t1-mcp) | The MCP connection to Armada T1. Installed automatically as a dependency of `armada-t1`. |
+| [`armada-t1`](plugins/armada-t1) | Agent workflows for Canadian T1 tax files — the `gather` intake skill, with its MCP connection to Armada T1. |
+
+Earlier versions came as two plugins, the second holding the connection. From
+4.6.0 the connection is part of `armada-t1`; if the connection plugin is still
+installed from before, remove it.
 
 ## Install
 
